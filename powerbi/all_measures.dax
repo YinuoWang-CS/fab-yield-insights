@@ -1,0 +1,120 @@
+// 全部度量值。用法：粘贴到「DAX 查询」窗口 → 运行 → 对答案 → 点「用更改更新模型」
+DEFINE
+    MEASURE fact_wafer[产品数] = COUNTROWS ( fact_wafer )
+
+    MEASURE fact_wafer[不良数] = SUM ( fact_wafer[is_fail] )
+
+    MEASURE fact_wafer[不良率] = DIVIDE ( [不良数], [产品数] )
+
+    MEASURE fact_wafer[良率] = 1 - [不良率]
+
+    MEASURE fact_wafer[不良率 7 天] =
+        CALCULATE (
+            [不良率],
+            DATESINPERIOD ( dim_date[date], MAX ( dim_date[date] ), -7, DAY )
+        )
+
+    MEASURE fact_wafer[中心线] =
+        CALCULATE ( [不良率], ALL ( dim_date ) )
+
+    MEASURE fact_wafer[控制上限] =
+        VAR p = [中心线]
+        VAR n = [产品数]
+        RETURN
+            IF ( n > 0, p + 3 * SQRT ( p * ( 1 - p ) / n ) )
+
+    MEASURE fact_wafer[稳定期不良率] =
+        CALCULATE (
+            [不良率],
+            ALL ( dim_date ),
+            dim_date[date] >= DATE ( 2008, 9, 1 ),
+            dim_date[date] <= DATE ( 2008, 9, 28 )
+        )
+
+    MEASURE fact_wafer[稳定期上限] =
+        VAR p = [稳定期不良率]
+        VAR n = [产品数]
+        RETURN
+            IF (
+                MIN ( dim_date[date] ) > DATE ( 2008, 9, 28 ) && n > 0,
+                p + 3 * SQRT ( p * ( 1 - p ) / n )
+            )
+
+    MEASURE fact_wafer[报警颜色] =
+        IF (
+            [不良率] > [控制上限]
+                || ( NOT ISBLANK ( [稳定期上限] ) && [不良率] > [稳定期上限] ),
+            "#DC3C3D",
+            "#257DE0"
+        )
+
+    MEASURE fact_wafer[传感器读数] = AVERAGE ( fact_sensor[value] )
+
+    MEASURE fact_wafer[传感器中心线] = SELECTEDVALUE ( dim_sensor[cl] )
+
+    MEASURE fact_wafer[传感器上限] = SELECTEDVALUE ( dim_sensor[ucl] )
+
+    MEASURE fact_wafer[传感器下限] = SELECTEDVALUE ( dim_sensor[lcl] )
+
+    MEASURE fact_wafer[规则 1 报警数] =
+        COALESCE (
+            CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[rule] = 1, fact_sensor[phase] = "监控" ),
+            0
+        )
+
+    MEASURE fact_wafer[任意规则报警率] =
+        DIVIDE (
+            CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[rule] > 0, fact_sensor[phase] = "监控" ),
+            CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[phase] = "监控" )
+        )
+
+    MEASURE fact_wafer[选中的检查比例] = SELECTEDVALUE ( inspect_share[inspect_share], 0.1 )
+
+    MEASURE fact_wafer[可评估产品数] =
+        CALCULATE ( COUNTROWS ( fact_wafer ), NOT ISBLANK ( fact_wafer[risk_rank] ) )
+
+    MEASURE fact_wafer[可评估不良数] =
+        CALCULATE ( [不良数], NOT ISBLANK ( fact_wafer[risk_rank] ) )
+
+    MEASURE fact_wafer[需检查数] = ROUND ( [可评估产品数] * [选中的检查比例], 0 )
+
+    MEASURE fact_wafer[抓到的不良数] =
+        VAR n = [需检查数]
+        RETURN
+            COALESCE (
+                CALCULATE (
+                    [不良数],
+                    NOT ISBLANK ( fact_wafer[risk_rank] ),
+                    fact_wafer[risk_rank] <= n
+                ),
+                0
+            )
+
+    MEASURE fact_wafer[抓到比例] = DIVIDE ( [抓到的不良数], [可评估不良数] )
+
+    MEASURE fact_wafer[提升倍数] = DIVIDE ( [抓到比例], [选中的检查比例] )
+
+    MEASURE fact_wafer[总成本] =
+        [需检查数] * 10 + ( [可评估不良数] - [抓到的不良数] ) * 200
+
+    MEASURE fact_wafer[不检查的成本] = [可评估不良数] * 200
+
+    MEASURE fact_wafer[节省比例] = DIVIDE ( [不检查的成本] - [总成本], [不检查的成本] )
+
+EVALUATE
+    ROW (
+        "产品数", [产品数],
+        "不良数", [不良数],
+        "良率", [良率],
+        "不良率 7 天", [不良率 7 天],
+        "稳定期不良率", [稳定期不良率],
+        "规则 1 报警数", [规则 1 报警数],
+        "任意规则报警率", [任意规则报警率],
+        "选中的检查比例", [选中的检查比例],
+        "需检查数", [需检查数],
+        "抓到的不良数", [抓到的不良数],
+        "抓到比例", [抓到比例],
+        "提升倍数", [提升倍数],
+        "总成本", [总成本],
+        "节省比例", [节省比例]
+    )

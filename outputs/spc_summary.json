@@ -1,0 +1,11 @@
+{
+  "fail_rate_all": 0.06636885768985322,
+  "fail_rate_stable": 0.02737226277372263,
+  "alarm_weeks_all": [
+    "2008-07-28"
+  ],
+  "alarm_weeks_stable": [
+    "2008-09-29"
+  ],
+  "sensor_rule1_alarms": 17
+}

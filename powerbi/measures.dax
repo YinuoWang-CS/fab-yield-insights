@@ -1,0 +1,134 @@
+// ============================================================
+// Power BI 度量值（DAX）。每次复制一个：从「名字 =」复制到空行为止
+// 标准答案在 expected_answers.json，写完后对一下数
+// ============================================================
+
+// ---------- 一、良率 ----------
+
+// 产品数：数一数表里有几行
+产品数 = COUNTROWS ( fact_wafer )
+
+// 不良数：is_fail 是 0 或 1，加起来就是不良品的个数
+不良数 = SUM ( fact_wafer[is_fail] )
+
+// 不良率：用 DIVIDE 而不用除号，分母是 0 时返回空白，不会报错
+不良率 = DIVIDE ( [不良数], [产品数] )
+
+// 良率 = 1 - 不良率
+良率 = 1 - [不良率]
+
+// 最近 7 天的不良率：先把时间窗口换成最近 7 天，再重新计算
+不良率 7 天 =
+CALCULATE (
+    [不良率],
+    DATESINPERIOD ( dim_date[date], MAX ( dim_date[date] ), -7, DAY )
+)
+
+// ---------- 二、p 控制图 ----------
+
+// 中心线：不管图上选了哪一周，都用全部日期的平均
+中心线 =
+CALCULATE ( [不良率], ALL ( dim_date ) )
+
+// 控制上限：p + 3 × 标准误。产量越少，上限越宽
+控制上限 =
+VAR p = [中心线]
+VAR n = [产品数]
+RETURN
+    IF ( n > 0, p + 3 * SQRT ( p * ( 1 - p ) / n ) )
+
+// 稳定期的不良率：只算 9 月 1 日到 9 月 28 日
+稳定期不良率 =
+CALCULATE (
+    [不良率],
+    ALL ( dim_date ),
+    dim_date[date] >= DATE ( 2008, 9, 1 ),
+    dim_date[date] <= DATE ( 2008, 9, 28 )
+)
+
+// 稳定期上限：只在稳定期之后才画出来
+稳定期上限 =
+VAR p = [稳定期不良率]
+VAR n = [产品数]
+RETURN
+    IF (
+        MIN ( dim_date[date] ) > DATE ( 2008, 9, 28 ) && n > 0,
+        p + 3 * SQRT ( p * ( 1 - p ) / n )
+    )
+
+// 报警颜色：超过任何一条上限就用红色，否则用蓝色（给条件格式用）
+报警颜色 =
+IF (
+    [不良率] > [控制上限]
+        || ( NOT ISBLANK ( [稳定期上限] ) && [不良率] > [稳定期上限] ),
+    "#DC3C3D",
+    "#257DE0"
+)
+
+// ---------- 三、传感器监控 ----------
+
+// 图上每个点只有一个读数，用平均值取出来就行
+传感器读数 = AVERAGE ( fact_sensor[value] )
+
+// 三条控制线：只选中一个传感器时才显示
+传感器中心线 = SELECTEDVALUE ( dim_sensor[cl] )
+
+传感器上限 = SELECTEDVALUE ( dim_sensor[ucl] )
+
+传感器下限 = SELECTEDVALUE ( dim_sensor[lcl] )
+
+// 超出 3 倍标准差的次数（只看监控阶段）
+规则 1 报警数 =
+COALESCE (
+    CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[rule] = 1, fact_sensor[phase] = "监控" ),
+    0
+)
+
+// 任何一条规则触发的比例
+任意规则报警率 =
+DIVIDE (
+    CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[rule] > 0, fact_sensor[phase] = "监控" ),
+    CALCULATE ( COUNTROWS ( fact_sensor ), fact_sensor[phase] = "监控" )
+)
+
+// ---------- 四、检查计划（假设分析）----------
+
+// 用户在切片器里选的检查比例，没选时默认 10%
+选中的检查比例 = SELECTEDVALUE ( inspect_share[inspect_share], 0.1 )
+
+// 有风险分的产品数（前 500 片用来训练，没有分数）
+可评估产品数 =
+CALCULATE ( COUNTROWS ( fact_wafer ), NOT ISBLANK ( fact_wafer[risk_rank] ) )
+
+可评估不良数 =
+CALCULATE ( [不良数], NOT ISBLANK ( fact_wafer[risk_rank] ) )
+
+// 按风险从高到低，检查前几片
+需检查数 = ROUND ( [可评估产品数] * [选中的检查比例], 0 )
+
+// 在要检查的产品里，有几片是真的不良
+抓到的不良数 =
+VAR n = [需检查数]
+RETURN
+    COALESCE (
+        CALCULATE (
+            [不良数],
+            NOT ISBLANK ( fact_wafer[risk_rank] ),
+            fact_wafer[risk_rank] <= n
+        ),
+        0
+    )
+
+抓到比例 = DIVIDE ( [抓到的不良数], [可评估不良数] )
+
+// 比随便抽查好几倍
+提升倍数 = DIVIDE ( [抓到比例], [选中的检查比例] )
+
+// 总成本 = 检查成本 + 漏掉的不良品造成的损失（10 和 200 是示例数字）
+总成本 =
+[需检查数] * 10 + ( [可评估不良数] - [抓到的不良数] ) * 200
+
+// 什么都不检查时的成本，用来对比
+不检查的成本 = [可评估不良数] * 200
+
+节省比例 = DIVIDE ( [不检查的成本] - [总成本], [不检查的成本] )

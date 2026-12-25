@@ -1,0 +1,8 @@
+# 可以重新生成的文件，不上传
+data/processed/
+data/*.duckdb
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+.Rhistory

@@ -1,0 +1,22 @@
+{
+  "wafers": 1567,
+  "fails": 104,
+  "dates_swapped": 582,
+  "range_before": [
+    "2008-01-08 02:02:00",
+    "2008-12-10 18:47:00"
+  ],
+  "range_after": [
+    "2008-07-19 11:55:00",
+    "2008-10-17 06:07:00"
+  ],
+  "backward_steps_before": 6,
+  "backward_steps_after": 0,
+  "sensors_total": 590,
+  "sensors_kept": 446,
+  "status_counts": {
+    "保留": 446,
+    "剔除：数值从不变化": 116,
+    "剔除：缺失超过一半": 28
+  }
+}

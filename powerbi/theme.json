@@ -1,0 +1,18 @@
+{
+  "name": "良率看板",
+  "dataColors": ["#257DE0", "#F47230", "#00B894", "#F2A600", "#6A4CE2", "#EE7FAC"],
+  "background": "#FFFFFF",
+  "foreground": "#191919",
+  "tableAccent": "#257DE0",
+  "good": "#0AAC23",
+  "neutral": "#9C9C9C",
+  "bad": "#DC3C3D",
+  "maximum": "#1757AC",
+  "center": "#84B9F3",
+  "minimum": "#CCE3FD",
+  "textClasses": {
+    "title": { "fontFace": "Segoe UI Semibold", "fontSize": 12, "color": "#191919" },
+    "label": { "fontFace": "Segoe UI", "fontSize": 10, "color": "#666666" },
+    "callout": { "fontFace": "Segoe UI Semibold", "fontSize": 28, "color": "#191919" }
+  }
+}

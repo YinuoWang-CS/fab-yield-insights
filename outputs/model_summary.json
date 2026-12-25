@@ -1,0 +1,14 @@
+{
+  "tested": 1067,
+  "fails": 45,
+  "auc_gain_vs_sensor_only": {
+    "gain": 0.07184170471841711,
+    "low": 0.005037508153946488,
+    "high": 0.14664166123070227
+  },
+  "cost_no_inspection": 9000,
+  "cost_inspect_all": 10670,
+  "best_share": 0.25,
+  "best_cost": 6670.0,
+  "best_caught_share": 0.5555555555555556
+}
