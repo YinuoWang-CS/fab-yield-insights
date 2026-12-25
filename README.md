@@ -1,111 +1,123 @@
-# 半导体良率分析：从传感器数据找出不良的线索
+# Semiconductor Yield Analysis: Finding Clues to Defects in Sensor Data
 
-用一条真实半导体产线的数据，回答三个问题：
+English | [中文](README.zh-CN.md)
 
-1. 良率怎么变？哪一周出了问题？
-2. 590 个传感器里，哪些真的和不良有关？
-3. 只检查一小部分产品，能抓到多少不良品？
+Using data from a real semiconductor production line, this project answers three questions:
 
-**技术：** Python（pandas、SciPy、scikit-learn、LightGBM）· SQL（DuckDB，星型模型、窗口函数）· SPC 控制图 · R（复核）· Power BI（DAX）· pytest · GitHub Actions
+1. How does yield change, and in which week did something go wrong?
+2. Which of the 590 sensors are really related to defects?
+3. If only a small share of products is inspected, how many defective ones can be caught?
 
-## 主要发现
+**Tech:** Python (pandas, SciPy, scikit-learn, LightGBM) · SQL (DuckDB, star schema, window functions) · SPC control charts · R (cross-check) · Power BI (DAX) · pytest · GitHub Actions
 
-| 发现 | 数字 |
+## Main findings
+
+| Finding | Numbers |
 |---|---|
-| 公开数据的日期有错：日和月弄反了 | 1,567 行里错了 582 行；修复后，时间从头到尾不再倒退 |
-| 良率在爬坡，之后又下滑 | 不良率：7 月 22.2% → 9 月 2.9% → 10 月 6.1% |
-| 很多「显著」的传感器，其实只是跟着时间走 | 校正后 20 个显著；排除时间干扰后，其中只剩 4 个 |
-| 随机切分会高估模型 | AUC：随机切分 0.70–0.74，滚动重训 0.59–0.63 |
-| 不良会扎堆 | 上一片不良时，下一片的不良率是 17.3%，平时是 5.9% |
-| 利用「扎堆」改进模型 | AUC 0.61 → 0.68；检查 10% 的产品，抓到 36% 的不良品 |
+| The dates in the public data are wrong: day and month are swapped | 582 of 1,567 rows were wrong; after the fix, time never goes backwards |
+| Yield ramped up, then slipped | Defect rate: 22.2% in July → 2.9% in September → 6.1% in October |
+| Many "significant" sensors only move with time | 20 are significant after correction; only 4 of them remain once the time effect is removed |
+| A random split overrates the model | AUC: 0.70–0.74 with a random split, 0.59–0.63 with rolling retraining |
+| Defects come in clusters | After a defective unit, the next one is defective 17.3% of the time, against 5.9% otherwise |
+| Using the clusters improves the model | AUC 0.61 → 0.68; inspecting 10% of products catches 36% of the defective ones |
 
-### 1. 先修好数据，才看得到趋势
+### 1. Fix the data first, then the trend appears
 
-原始时间的格式是「日/月/年」，有人转存时按「月/日/年」读取，8 月 1 日就变成了 1 月 8 日。不修的话，数据看起来跨了 12 个月，趋势完全被打乱。
+The original timestamps are day/month/year. Someone re-saved the file reading them as month/day/year, so 1 August became 8 January. Without the fix, the data seems to span 12 months and the trend is completely scrambled.
 
-![日期修复前后](figures/fig1_date_bug.png)
+![Before and after the date fix](figures/fig1_date_bug.png)
 
-### 2. 控制图的基线要选对
+*Top: before the fix, production seems to span 12 months. Bottom: after the fix, it is 3 months (19 July to 17 October). Chart labels are in Chinese.*
 
-用全部 14 周的平均值当基线，7、8 月的爬坡期会把控制上限抬得太高。换成 9 月稳定期当基线，9 月 29 日那一周（8.9%）就会报警。
+### 2. Pick the right baseline for the control chart
 
-![每周不良率控制图](figures/fig2_weekly_p_chart.png)
+With the average of all 14 weeks as the baseline, the ramp-up in July and August pushes the control limit too high. With the stable September period as the baseline, the week of 29 September (8.9%) raises an alarm.
 
-### 3. 排除时间的干扰
+![Weekly defect rate control chart](figures/fig2_weekly_p_chart.png)
 
-不良率随时间下降，很多传感器的读数也随时间漂移，两者放在一起看就「相关」了。所以又做了一次分层检验：只在同一周内比较不良品和合格品。
+*Weekly p chart of the defect rate. Grey dashed line: limit from all 14 weeks. Orange dashed line: limit from the stable September period. Red circles: alarms.*
 
-![重点传感器](figures/fig3_key_sensors.png)
+### 3. Remove the effect of time
 
-### 4. 用最接近真实的方式评估模型
+The defect rate falls over time and many sensor readings drift over time, so the two look "related". I therefore ran a second, stratified test that compares defective and good units only within the same week.
 
-![三种评估方式](figures/fig5_model_protocols.png)
+![Key sensors](figures/fig3_key_sensors.png)
 
-滚动重训：每来 50 片新产品，用之前的全部数据重训一次，再预测接下来的 50 片。
+*Each dot is a sensor. Right means stronger evidence in the ordinary test; up means stronger evidence in the stratified test. Orange: significant only in the ordinary test. Blue: still significant after removing the time effect.*
 
-![检查比例和抓到的不良](figures/fig6_inspection_gain.png)
+### 4. Evaluate the model in the most realistic way
 
-加上「最近有没有出过不良」这 3 个特征后，逻辑回归的 AUC 从 0.61 到 0.68。LightGBM（0.63）和随机森林（0.57）没有用好这些特征：传感器太多，新特征被淹没了；逻辑回归会先挑出最有用的几个特征。
+![Three ways of evaluating](figures/fig5_model_protocols.png)
 
-简单规则「出现一片不良后，加检接下来 3 片」也不差：检查 10.9%，抓到 28.9%。如果工厂不想维护模型，可以先用这条规则。
+*AUC under three ways of evaluating: A random split (it sees the future), B time split (train once), C rolling retraining (closest to reality). Blue: logistic regression. Orange: random forest. Green: LightGBM. Vertical lines: 95% confidence intervals.*
 
-## 架构
+Rolling retraining: after every 50 new units, retrain on all earlier data and predict the next 50.
+
+![Share inspected and defects caught](figures/fig6_inspection_gain.png)
+
+*Share of defects caught against share of products inspected. Blue: sensors plus recent defects. Orange: sensors only. Dashed: random checks. Green dots: the simple rule "after a defect, also inspect the next k units".*
+
+After adding 3 features that say whether there was a defect recently, the AUC of logistic regression went from 0.61 to 0.68. LightGBM (0.63) and random forest (0.57) did not make good use of them: there are so many sensors that the new features were drowned out, while the logistic regression pipeline first picks the most useful features.
+
+The simple rule "after one defect, also inspect the next 3 units" is not bad either: it inspects 10.9% and catches 28.9%. A factory that does not want to maintain a model can start with this rule.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    A[原始 CSV<br/>1,567 片 × 590 传感器] --> B[清洗<br/>修日期、剔除无用传感器]
-    B --> C[(DuckDB<br/>星型模型)]
-    C --> D[10 条 SQL]
-    B --> E[统计检验<br/>普通 + 分层]
-    E --> F[SPC 控制图]
-    B --> G[模型<br/>三种评估方式]
-    E --> H[R 复核]
-    D & F & G --> I[图表 + Power BI 看板]
+    A[Raw CSV<br/>1,567 units × 590 sensors] --> B[Cleaning<br/>fix dates, drop useless sensors]
+    B --> C[(DuckDB<br/>star schema)]
+    C --> D[10 SQL queries]
+    B --> E[Statistical tests<br/>ordinary + stratified]
+    E --> F[SPC control charts]
+    B --> G[Models<br/>three ways of evaluating]
+    E --> H[Cross-check in R]
+    D & F & G --> I[Figures + Power BI dashboard]
 ```
 
-## 怎么运行
+## How to run
 
-需要 Python 3.12。
+You need Python 3.12.
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-python run_all.py        # 跑完整流程，大约 4–6 分钟
-pytest                   # 40 个测试
-Rscript r/crosscheck.R   # 可选：用 R 复核统计结果
+python run_all.py        # run the whole pipeline, about 4–6 minutes
+pytest                   # 40 tests
+Rscript r/crosscheck.R   # optional: check the statistics again in R
 ```
 
-Mac 上如果提示 LightGBM 找不到 `libomp`，运行 `brew install libomp`。
+On a Mac, if LightGBM cannot find `libomp`, run `brew install libomp`.
 
-## 文件说明
+## Files
 
-| 位置 | 内容 |
+| Location | Content |
 |---|---|
-| `config.py` | 所有参数 |
-| `src/step1` – `step9` | 9 个步骤，每个文件做一件事 |
-| `src/spc.py`、`src/stats_utils.py` | 控制图和统计公式，都有测试 |
-| `tests/` | 40 个测试。故意把规则改错 18 处来检查：原来只能发现 3 处，补了测试以后全部能发现 |
-| `sql/schema.sql` | 星型模型：2 张事实表、2 张维度表 |
-| `sql/analysis.sql` | 10 个业务问题（CTE、窗口函数、连续段问题） |
-| `r/crosscheck.R` | 用 R 重算 446 个传感器的检验和控制限 |
-| `powerbi/` | `fab_yield.xlsx`（5 张表）、`all_measures.dax`（26 个度量值，可以一次粘贴）、主题、用来对数的标准答案 |
-| `outputs/`、`figures/` | 结果和图片 |
+| `config.py` | All settings |
+| `src/step1` – `step9` | 9 steps, one job per file |
+| `src/spc.py`, `src/stats_utils.py` | Control chart and statistics formulas, all tested |
+| `tests/` | 40 tests. I broke the rules on purpose in 18 places to check them: at first they caught only 3, and after adding tests they catch all of them |
+| `sql/schema.sql` | Star schema: 2 fact tables, 2 dimension tables |
+| `sql/analysis.sql` | 10 business questions (CTEs, window functions, consecutive-streak problems) |
+| `r/crosscheck.R` | Recomputes the tests for 446 sensors and the control limits in R |
+| `powerbi/` | `fab_yield.xlsx` (5 tables), `all_measures.dax` (26 measures you can paste at once), a theme, and reference answers to check the numbers |
+| `outputs/`, `figures/` | Results and charts |
 
-## 局限
+## Limitations
 
-- 传感器是匿名的，不知道 S059 具体测什么。结果只能当作线索，要由工艺工程师确认。
-- 排除时间干扰后剩下的 5 个传感器，校正后的 p 值都是 0.045，刚刚过线，需要新数据再验证。
-- 测试期只有 45 片不良，AUC 的置信区间很宽（0.59–0.77）。三个模型又是用同一段数据比较的，所以最好的那个成绩会偏乐观一点。
-- 「最近不良」特征假设上一片的检测结果马上知道。如果结果晚 5 片才出，AUC 回到 0.62，几乎没有提升。
-- 数据没有给规格上下限，所以没有计算 Cpk，只提供了函数和测试。
-- 成本（检查 10、漏检 200）是示例数字。
+- The sensors are anonymous, so we do not know what S059 measures. The results are only clues that a process engineer would need to confirm.
+- The 5 sensors left after removing the time effect all have a corrected p-value of 0.045, barely under the line. New data is needed to verify them.
+- There are only 45 defective units in the test period, so the confidence interval of the AUC is wide (0.59–0.77). The three models were also compared on the same data, so the best score is a little optimistic.
+- The "recent defect" features assume that the result of the previous unit is known at once. If results arrive 5 units late, AUC falls back to 0.62, almost no gain.
+- The data has no specification limits, so Cpk was not calculated; only the function and its tests are provided.
+- The costs (10 per inspection, 200 per missed defect) are example numbers.
 
-## 数据来源
+## Data source
 
-SECOM 数据集，McCann & Johnston（2008），UCI Machine Learning Repository，DOI: [10.24432/C54305](https://doi.org/10.24432/C54305)，许可 CC BY 4.0。仓库里是网上流传的 CSV 版本，日期错误保留原样，由 `src/step2_clean.py` 修复。
+SECOM dataset, McCann & Johnston (2008), UCI Machine Learning Repository, DOI: [10.24432/C54305](https://doi.org/10.24432/C54305), license CC BY 4.0. The repository holds the CSV version that circulates online, with its date errors left in; `src/step2_clean.py` fixes them.
 
-## 作者
+## Author
 
-王艺诺（Wang Yinuo） · [GitHub](https://github.com/YinuoWang-CS) · [LinkedIn](https://www.linkedin.com/in/wangyenak)
+Wang Yinuo · [GitHub](https://github.com/YinuoWang-CS) · [LinkedIn](https://www.linkedin.com/in/wangyenak)
